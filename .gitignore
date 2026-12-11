@@ -1,0 +1,23 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# variáveis locais com valores sensíveis (os envs/*.tfvars versionados não têm segredo)
+*.auto.tfvars
+terraform.tfvars
+
+# editores / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
