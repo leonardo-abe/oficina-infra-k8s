@@ -1,0 +1,167 @@
+name: terraform
+
+# Um único cluster atende homologação e produção (namespaces separados, criados pelo
+# oficina-app). Por isso:
+#   Pull Request          -> fmt, validate, Checkov e plan
+#   merge em develop      -> plan (valida a mudança contra o cluster real, sem aplicar)
+#   merge em main         -> apply
+#   manual                -> apply ou destroy (só a partir da main)
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: Ação
+        type: choice
+        options: [apply, destroy]
+        default: apply
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  TERRAFORM_VERSION: "1.16.6"
+  STATE_KEY: oficina-infra-k8s/cluster.tfstate
+  TF_VAR_datadog_api_key: ${{ secrets.DATADOG_API_KEY }}
+  TF_VAR_datadog_app_key: ${{ secrets.DATADOG_APP_KEY }}
+  TF_VAR_datadog_site: ${{ vars.DATADOG_SITE || 'datadoghq.com' }}
+  TF_VAR_alerta_destino: ${{ vars.ALERTA_DESTINO }}
+
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff
+
+      - name: terraform validate
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+      - name: Checkov (segurança do Terraform)
+        run: |
+          docker run --rm -v "$PWD:/tf" bridgecrew/checkov:latest \
+            -d /tf --framework terraform --compact --quiet
+
+  plan:
+    if: >-
+      (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_name == 'develop'))
+      && vars.DEPLOY_HABILITADO == 'true'
+    needs: validar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+
+      - name: terraform init
+        run: |
+          BUCKET=$(./scripts/bootstrap-state.sh)
+          terraform init \
+            -backend-config="bucket=${BUCKET}" \
+            -backend-config="key=${STATE_KEY}" \
+            -backend-config="region=${AWS_REGION}"
+
+      - name: terraform plan
+        run: terraform plan -lock-timeout=5m
+
+  aplicar:
+    if: >-
+      (github.event_name == 'push' && github.ref_name == 'main' && vars.DEPLOY_HABILITADO == 'true')
+      || github.event_name == 'workflow_dispatch'
+    needs: validar
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: oficina-infra-k8s
+      cancel-in-progress: false
+    env:
+      ACAO: ${{ github.event_name == 'workflow_dispatch' && inputs.acao || 'apply' }}
+    steps:
+      - name: Cluster só é alterado a partir da main
+        if: github.ref_name != 'main'
+        run: |
+          echo "::error::Execute este workflow a partir da branch main."
+          exit 1
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform init
+        run: |
+          BUCKET=$(./scripts/bootstrap-state.sh)
+          terraform init \
+            -backend-config="bucket=${BUCKET}" \
+            -backend-config="key=${STATE_KEY}" \
+            -backend-config="region=${AWS_REGION}"
+
+      # Os NLBs da API são criados pelo Kubernetes, fora do Terraform. Se o cluster for
+      # destruído com eles, ficam órfãos na VPC e travam a remoção das subnets.
+      - name: Remover Services LoadBalancer antes do destroy
+        if: env.ACAO == 'destroy'
+        run: |
+          NOME=$(terraform output -raw cluster_name 2>/dev/null || true)
+          if [ -z "$NOME" ]; then
+            echo "Cluster não encontrado no state; nada a remover."
+            exit 0
+          fi
+          aws eks update-kubeconfig --name "$NOME" --region "$AWS_REGION"
+          kubectl get svc -A --field-selector spec.type=LoadBalancer -o name --no-headers 2>/dev/null || true
+          for ns in oficina-homolog oficina-prod; do
+            kubectl delete svc -n "$ns" --all --ignore-not-found --wait=true --timeout=5m || true
+          done
+
+      - name: terraform ${{ env.ACAO }}
+        run: |
+          if [ "$ACAO" = "destroy" ]; then
+            terraform destroy -auto-approve -lock-timeout=5m
+          else
+            terraform apply -auto-approve -lock-timeout=5m
+          fi
+
+      - name: Resumo
+        if: env.ACAO == 'apply'
+        run: |
+          {
+            echo "### Cluster EKS"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Cluster | \`$(terraform output -raw cluster_name)\` |"
+            echo "| kubectl | \`$(terraform output -raw kubeconfig_command)\` |"
+            echo "| Dashboard Datadog | $(terraform output -raw datadog_dashboard_url) |"
+          } >> "$GITHUB_STEP_SUMMARY"
