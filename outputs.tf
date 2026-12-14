@@ -20,5 +20,5 @@ output "datadog_dashboard_url" {
 
 output "synthetic_tests" {
   description = "Synthetic tests de uptime criados (um por ambiente com API Gateway publicado)."
-  value       = { for k, t in datadog_synthetics_test.health : k => t.public_id }
+  value       = { for k, t in datadog_synthetics_test.health : k => t.id }
 }
