@@ -17,7 +17,7 @@ BUCKET="oficina-tfstate-${CONTA}"
 
 if ! aws s3api head-bucket --bucket "$BUCKET" >/dev/null 2>&1; then
   echo "Criando bucket de state $BUCKET" >&2
-  if [ "$REGIAO" = "us-east-1" ]; then
+  if [[ "$REGIAO" == "us-east-1" ]]; then
     aws s3api create-bucket --bucket "$BUCKET" --region "$REGIAO" >/dev/null
   else
     aws s3api create-bucket --bucket "$BUCKET" --region "$REGIAO" \
