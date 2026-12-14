@@ -206,6 +206,7 @@ terraform destroy
 | Endpoint público do cluster (`CKV_AWS_38`, `CKV_AWS_39`) | O runner do GitHub Actions não tem IP fixo; o acesso continua exigindo credencial IAM |
 | Criptografia de Secrets com KMS própria (`CKV_AWS_58`) | Fora do escopo do lab; o etcd do EKS já é criptografado pela AWS |
 | Versão do Kubernetes (`CKV_AWS_339`) | A lista do Checkov está desatualizada; 1.36 está em suporte padrão |
+| IP público nos nós (`CKV_AWS_88`; SonarCloud `S6329`) | As subnets default não têm NAT; o IP é usado só para saída e o security group não expõe portas dos nós |
 | IMDS hop limit 2 (`CKV_AWS_341`) | Permite que os pods usem a `LabRole` do nó para publicar no SNS, já que o lab não permite IRSA com roles próprias |
 | Parâmetro SSM sem criptografia (`CKV2_AWS_34`) | O nome do cluster não é segredo |
 

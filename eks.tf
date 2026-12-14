@@ -69,12 +69,17 @@ resource "aws_eks_cluster" "this" {
 }
 
 resource "aws_launch_template" "nodes" {
+  #checkov:skip=CKV_AWS_88:subnets default sem NAT; o IP público é só de saída, o security group do EKS não expõe portas dos nós
   #checkov:skip=CKV_AWS_341:hop limit 2 permite que os pods usem a LabRole do nó (SNS), já que o lab não permite IRSA com roles próprias
   name_prefix = "${var.cluster_name}-nodes-"
 
-  # Sem bloco network_interfaces: o IP público dos nós vem da própria subnet default
-  # (MapPublicIpOnLaunch). Sem NAT, é por ele que os nós baixam imagens e falam com o
-  # Datadog; o security group do EKS não expõe portas dos nós para a internet.
+  # As subnets default não têm NAT: o IP público é o caminho de SAÍDA dos nós (imagens
+  # do GHCR, Datadog). Nenhuma porta dos nós é aberta para a internet: o security group
+  # do EKS só aceita tráfego do control plane e entre os nós, e a API fica atrás de um
+  # NLB interno.
+  network_interfaces {
+    associate_public_ip_address = true # NOSONAR: necessário sem NAT; entrada bloqueada pelo security group
+  }
 
   metadata_options {
     http_endpoint               = "enabled"
