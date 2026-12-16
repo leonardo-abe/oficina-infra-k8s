@@ -1,7 +1,7 @@
 # Dashboards, monitores e Synthetic test do Datadog, versionados como código.
 #
 # Métricas usadas (emitidas pela API, ver oficina-app):
-#   oficina.os.criadas           contador de OS abertas
+#   oficina.os.abertas           distribuição de valor 1 por OS aberta (contar com count:)
 #   oficina.os.transicoes        contador de mudanças de status (status_anterior, status_novo)
 #   oficina.os.tempo_no_status   distribuição, em segundos, do tempo que a OS ficou em cada status
 #   oficina.os.falhas            falhas no processamento de OS (operacao, tipo)
@@ -42,7 +42,7 @@ resource "datadog_dashboard_json" "oficina" {
                 precision = 0
                 requests = [{
                   response_format = "scalar"
-                  queries         = [{ data_source = "metrics", name = "q1", query = "sum:oficina.os.criadas{$env}.as_count()", aggregator = "sum" }]
+                  queries         = [{ data_source = "metrics", name = "q1", query = "count:oficina.os.abertas{$env}", aggregator = "sum" }]
                   formulas        = [{ formula = "q1" }]
                 }]
               }
@@ -54,7 +54,7 @@ resource "datadog_dashboard_json" "oficina" {
                 requests = [{
                   response_format = "timeseries"
                   display_type    = "bars"
-                  queries         = [{ data_source = "metrics", name = "q1", query = "sum:oficina.os.criadas{$env}.as_count().rollup(sum, 86400)" }]
+                  queries         = [{ data_source = "metrics", name = "q1", query = "count:oficina.os.abertas{$env}.rollup(sum, 86400)" }]
                   formulas        = [{ formula = "q1", alias = "OS abertas" }]
                 }]
               }
