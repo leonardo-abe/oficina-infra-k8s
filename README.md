@@ -107,8 +107,9 @@ O Synthetic test chama `GET /health` pelo API Gateway a cada 5 minutos e alerta 
 resposta não for 200 em até 2 s. Ele é criado quando o oficina-lambda-auth publica a URL
 do gateway em `/oficina/<ambiente>/api/gateway_url`; até lá, o apply não cria nenhum.
 
-As notificações vão para o destino da variável `ALERTA_DESTINO` (por exemplo,
-`@seu-email@dominio.com`); sem ela, os alertas aparecem só no Datadog.
+As notificações vão para o destino da variável `ALERTA_DESTINO`, no formato de menção do
+Datadog: um e-mail precedido de `@` (como `@alertas@oficina.com.br`) ou uma integração
+(como `@slack-oficina-alertas`). Sem ela, os alertas aparecem só no Datadog.
 
 ## Integração com os outros repositórios
 
@@ -151,7 +152,7 @@ os NLBs não ficarem órfãos na VPC.
 | Secret | `DATADOG_API_KEY` | Organization Settings → API Keys |
 | Secret | `DATADOG_APP_KEY` | Organization Settings → Application Keys |
 | Variável | `DATADOG_SITE` | Site da conta (ex.: `us5.datadoghq.com`); padrão `datadoghq.com` |
-| Variável | `ALERTA_DESTINO` | Opcional: destino das notificações (ex.: `@seu-email@dominio.com`) |
+| Variável | `ALERTA_DESTINO` | Opcional: destino das notificações (ex.: `@alertas@oficina.com.br`) |
 | Variável | `DEPLOY_HABILITADO` | `true` para o pipeline aplicar na AWS |
 
 ## Executar manualmente

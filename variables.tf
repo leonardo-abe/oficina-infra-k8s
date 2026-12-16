@@ -65,7 +65,7 @@ variable "datadog_site" {
 }
 
 variable "alerta_destino" {
-  description = "Destino das notificações dos monitores, no formato do Datadog (ex.: @fulano@email.com). Vazio: alerta só no Datadog."
+  description = "Destino das notificações dos monitores, no formato do Datadog (ex.: @alertas@oficina.com.br). Vazio: alerta só no Datadog."
   type        = string
   default     = ""
 }
